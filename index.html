@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>DOS 1.0</title>
+<style>
+body{
+  margin:0;background:black;color:#00ff00;
+  font-family:Courier New, monospace;font-size:16px;
+}
+#screen{
+  padding:20px;height:100vh;
+  white-space:pre-wrap;box-sizing:border-box;
+}
+#input-line{display:flex}
+#prompt{margin-right:4px}
+#input{
+  background:none;border:none;outline:none;
+  color:inherit;font-family:inherit;font-size:inherit;width:100%;
+}
+#cursor{
+  margin-left:2px;
+  animation:blink 1s steps(1) infinite;
+}
+@keyframes blink{50%{opacity:0}}
+.bold{font-weight:bold}
+#hdd{
+  width:10px;height:10px;
+  background:#003300;display:inline-block;margin-left:8px;
+}
+canvas{border:1px solid #00ff00;display:none;margin:10px auto}
+</style>
+</head>
+<body>
+
+<div id="screen">Press ENTER to power on</div>
+<canvas id="pong" width="400" height="300"></canvas>
+
+<script>
+const ADMIN_CODE="12281228";
+let admin=false,locked=false,waiting=null;
+let bold=false,calc=false;
+let startTime=Date.now();
+
+const screen=document.getElementById("screen");
+
+// ========== BOOT ==========
+document.addEventListener("keydown",e=>{
+  if(e.key==="Enter") boot();
+},{once:true});
+
+function boot(){
+  screen.textContent="PhoenixBIOS 4.0\n\n";
+  let ram=0;
+  const r=setInterval(()=>{
+    screen.textContent=`PhoenixBIOS 4.0\nMemory Test: ${ram}K`;
+    ram+=32;
+    if(ram>640){
+      clearInterval(r);
+      setTimeout(hddDetect,1200);
+    }
+  },120);
+}
+
+function hddDetect(){
+  screen.innerHTML+="\nDetecting IDE Drives <span id='hdd'></span>";
+  let t=0;
+  const led=document.getElementById("hdd");
+  const i=setInterval(()=>{
+    led.style.background = led.style.background===""||led.style.background=="rgb(0, 51, 0)" ? "#00ff00" : "#003300";
+    t++;
+    if(t>8){
+      clearInterval(i);
+      if(Math.random()<0.15){
+        screen.innerHTML+="\nHDD READ ERROR";
+        setTimeout(hddDetect,2000);
+      } else bootLoad();
+    }
+  },400);
+}
+
+function bootLoad(){
+  const lines=[
+    "Checking drive C:",
+    "Loading HIMEM.SYS",
+    "Loading EMM386.EXE",
+    "Initializing devices...",
+    "Loading COMMAND.COM",
+    "",
+    "DOS Ready"
+  ];
+  screen.textContent="";
+  let i=0;
+  const t=setInterval(()=>{
+    screen.textContent+=lines[i]+"\n";
+    i++;
+    if(i>=lines.length){
+      clearInterval(t);
+      setTimeout(terminal,1500);
+    }
+  },900);
+}
+
+// ========== TERMINAL ==========
+function terminal(){
+  screen.innerHTML="";
+  const term=document.createElement("div");
+  screen.appendChild(term);
+
+  const inl=document.createElement("div");
+  inl.id="input-line";
+  inl.innerHTML=`<span id="prompt">C:\\&gt;</span>
+  <input id="input" autofocus><span id="cursor">_</span>`;
+  term.appendChild(inl);
+  const input=inl.querySelector("#input");
+
+  out("DOS 1.0");
+  out("Type HELP");
+
+  input.addEventListener("keydown",e=>{
+    if(e.key!=="Enter")return;
+    const c=input.value.trim();input.value="";
+
+    if(waiting){
+      if(c===ADMIN_CODE){
+        if(waiting==="admin"){admin=true;out("ADMIN ACCESS GRANTED");}
+        if(waiting==="unlock"){locked=false;out("SYSTEM UNLOCKED");}
+      } else out("ACCESS DENIED");
+      waiting=null;return;
+    }
+
+    if(locked){out("SYSTEM LOCKED");return;}
+    if(Math.random()<0.03){crash();return;}
+
+    if(calc){
+      try{out(c+" = "+eval(c))}catch{out("Error")}
+      calc=false;return;
+    }
+
+    if(!c)return;
+    out("C:\\> "+c,bold);
+    handle(c.toLowerCase());
+  });
+
+  function handle(c){
+    if(c==="help") out("HELP CLS DATE TIME BOLD CALC NOTE PONG ADMIN EXIT QUIT");
+    else if(c==="cls"){term.innerHTML="";term.appendChild(inl);}
+    else if(c==="date") out(new Date().toLocaleDateString());
+    else if(c==="time") out(new Date().toLocaleTimeString());
+    else if(c==="bold on"){bold=true;out("Bold ON")}
+    else if(c==="bold off"){bold=false;out("Bold OFF")}
+    else if(c==="calc"){calc=true;out("Enter expression")}
+    else if(c.startsWith("note")) note(c);
+    else if(c==="pong") startPong();
+    else if(c==="admin"){out("Enter admin code:");waiting="admin";}
+    else if(c==="admininfo"){
+      if(!admin)return out("ACCESS DENIED");
+      out("=== ADMIN INFO ===");
+      out("Uptime: "+Math.floor((Date.now()-startTime)/1000)+"s");
+      out("Notes: "+JSON.parse(localStorage.getItem("notes")||"[]").length);
+    }
+    else if(c==="terminate access"){
+      if(!admin)return out("ACCESS DENIED");
+      locked=true;admin=false;
+      out("SYSTEM TERMINATED");
+      out("Type UNLOCK");
+    }
+    else if(c==="unlock"){out("Enter admin code:");waiting="unlock";}
+    else if(c==="exit"){admin=false;out("Exited admin mode")}
+    else if(c==="quit") shutdown();
+    else out("Unknown command");
+  }
+
+  function note(c){
+    let n=JSON.parse(localStorage.getItem("notes")||"[]");
+    const t=c.slice(4).trim();
+    if(t==="list") n.length?n.forEach((x,i)=>out(`${i+1}. ${x}`)):out("No notes");
+    else{n.push(t);localStorage.setItem("notes",JSON.stringify(n));out("Note saved")}
+  }
+
+  function out(t,b=false){
+    const d=document.createElement("div");
+    if(b)d.classList.add("bold");
+    d.textContent=t;
+    term.insertBefore(d,inl);
+  }
+}
+
+// ========== CRASH ==========
+function crash(){
+  document.body.innerHTML=`<div style="color:red;
+  display:flex;align-items:center;justify-content:center;
+  height:100vh;font-family:Courier New">
+  GENERAL PROTECTION FAULT</div>`;
+  setTimeout(()=>location.reload(),2500);
+}
+
+// ========== SHUTDOWN ==========
+function shutdown(){
+  document.body.innerHTML=`<div style="color:#00ff00;
+  height:100vh;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;font-family:Courier New">
+  Saving system state...</div>`;
+  setTimeout(()=>document.body.innerHTML+=`<div>Flushing disk buffers...</div>`,2000);
+  setTimeout(()=>document.body.innerHTML+=`<div>Parking HDD heads...</div>`,4000);
+  setTimeout(()=>{
+    document.body.innerHTML=`<div style="color:#00ff00;
+    height:100vh;display:flex;align-items:center;
+    justify-content:center;font-family:Courier New">
+    It is now safe to turn off your computer<br>
+    Press ENTER to reboot</div>`;
+    document.addEventListener("keydown",e=>{
+      if(e.key==="Enter")location.reload();
+    });
+  },6500);
+}
+
+// ========== PONG ==========
+const canvas=document.getElementById("pong");
+const ctx=canvas.getContext("2d");
+let p=false,bx,by,dx,dy,py;
+function startPong(){
+  p=true;canvas.style.display="block";
+  bx=200;by=150;dx=3;dy=3;py=120;
+  loop();
+}
+function loop(){
+  if(!p)return;
+  ctx.clearRect(0,0,400,300);
+  bx+=dx;by+=dy;
+  ctx.fillStyle="#00ff00";
+  ctx.fillRect(bx,by,8,8);
+  ctx.fillRect(10,py,10,50);
+  if(by<=0||by>=292)dy*=-1;
+  if(bx>=392)dx*=-1;
+  if(bx<=20&&by>py&&by<py+50)dx*=-1;
+  requestAnimationFrame(loop);
+}
+document.addEventListener("keydown",e=>{
+  if(!p)return;
+  if(e.key==="w")py-=10;
+  if(e.key==="s")py+=10;
+  if(e.key==="Escape"){p=false;canvas.style.display="none";}
+});
+</script>
+</body>
+</html>
